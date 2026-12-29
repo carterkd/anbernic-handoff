@@ -108,5 +108,28 @@ class ResolutionIntegrationTests(unittest.TestCase):
         path=self.cache/exporter.ROM_SHA1/'latest.json';p=json.loads(path.read_text());p['rom_sha256']='0'*64;delta.atomic(path,p)
         with self.assertRaises(ValueError):resolution.cached_phone(self.cache)
 
+    def test_exact_nested_save_bank_resolves_false_conflict_and_keeps_both_versions(self):
+        from test_save_lineage import pair
+        parent,child=pair()
+        result=self.build(parent,child)
+        self.assertEqual(result['state'],'phone-ahead')
+        self.assertEqual(result['selected_sha256'],self.key(child))
+        self.assertEqual(result['base_sha256'],self.key(self.a))
+        self.assertNotIn(self.key(parent),result['agreed_history'])
+        self.assertEqual(result['continuation_proof']['ancestor_sha256'],self.key(parent))
+        proof=self.root/'continuations'/(self.key(child)+'.json')
+        self.assertTrue(proof.is_file())
+        self.assertFalse((self.cache/'handoff-agreements').exists())
+        for raw in [parent,child]:self.assertEqual((self.root/'versions'/(self.key(raw)+'.sav')).read_bytes(),raw)
+        before=(self.root/'latest.json').read_bytes();self.build(parent,child)
+        self.assertEqual((self.root/'latest.json').read_bytes(),before)
+
+    def test_nested_bank_does_not_promote_an_unfinished_phone_upload(self):
+        from test_save_lineage import pair
+        parent,child=pair();self.status['phone_pending']=True
+        result=self.build(parent,child)
+        self.assertEqual(result['state'],'conflict')
+        self.assertNotIn('continuation_proof',result)
+
 
 if __name__=='__main__':unittest.main()

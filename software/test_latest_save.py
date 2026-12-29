@@ -80,5 +80,23 @@ class LatestTests(unittest.TestCase):
         with self.assertRaises(ValueError):latest.resolve({'format':1,'rom_sha256':'wrong'},A,B)
         with self.assertRaises(ValueError):latest.resolve({},'../bad',B)
 
+    def test_exact_bank_parent_selects_phone_without_fabricating_an_agreement(self):
+        before=latest.resolve({},A,A)
+        result=latest.resolve(before,B,C,verified_parent=B)
+        self.assertEqual(result['state'],'phone-ahead')
+        self.assertEqual(result['selected_sha256'],C)
+        self.assertEqual(result['base_sha256'],A)
+        self.assertNotIn(B,result['agreed_history'])
+        self.assertIn(B,result['allowed_local_sha256'])
+
+    def test_exact_bank_parent_can_also_prove_handheld_continuation(self):
+        result=latest.resolve({},B,C,verified_parent=C)
+        self.assertEqual(result['selected_source'],'Anbernic')
+        self.assertEqual(result['selected_sha256'],B)
+
+    def test_bank_parent_must_identify_an_actual_verified_choice(self):
+        with self.assertRaises(ValueError):latest.resolve({},B,C,verified_parent=D)
+        with self.assertRaises(ValueError):latest.resolve({},B,verified_parent=B)
+
 
 if __name__=='__main__':unittest.main()

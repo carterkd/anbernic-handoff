@@ -6,10 +6,12 @@ INITIAL='e9a32184590ecead3c3e3541ebe09d0a3589a095bb331a8a1334ba2687e21871'
 ROM='7aa25bbf568f7cfcf6ee1cf2e9e6ff637350b3d0705c2375cabb6baa7d9739f7'
 
 
-def resolve(previous,handheld,phone=None,acknowledged=None,phone_pending=False):
+def resolve(previous,handheld,phone=None,acknowledged=None,phone_pending=False,*,verified_parent=None):
     """Only choose one side automatically when the other is a known ancestor."""
-    for key in [handheld,phone,acknowledged]:
+    for key in [handheld,phone,acknowledged,verified_parent]:
         if key is not None and not HEX.fullmatch(key):raise ValueError('Invalid save identity')
+    if verified_parent is not None and (phone is None or verified_parent not in {handheld,phone}):
+        raise ValueError('The verified parent must be one of the two saved versions')
     if previous and (previous.get('format')!=1 or previous.get('rom_sha256')!=ROM):
         raise ValueError('The saved handoff state belongs to another game')
     base=previous.get('base_sha256',INITIAL)
@@ -44,6 +46,10 @@ def resolve(previous,handheld,phone=None,acknowledged=None,phone_pending=False):
         action='handheld-ahead';selected=handheld;selected_source='Anbernic'
     elif handheld==base or handheld in retired:
         action='phone-ahead';selected=phone;selected_source='Delta'
+    elif verified_parent==handheld:
+        action='phone-ahead';selected=phone;selected_source='Delta'
+    elif verified_parent==phone:
+        action='handheld-ahead';selected=handheld;selected_source='Anbernic'
     else:
         action='conflict'
         notice='Both devices have separate progress. Both saves are preserved; choose which to download.'

@@ -10,6 +10,7 @@ import dropbox_revisions as revisions
 import latest_save
 import handheld_phone_export as exporter
 import save_progress
+import save_lineage
 
 
 def cached_phone(cache):
@@ -55,6 +56,16 @@ def build(cache,device_raw,device_metadata,phone_raw,phone_metadata,phone_status
                 acknowledged=key
     pending=not phone_status.get('phone_published_verified') or phone_status.get('phone_pending',False)
     result=latest_save.resolve(previous,device_key,phone_key,acknowledged,pending)
+    # Exact stored-bank ancestry can prove continuation even when both whole
+    # files changed since the last byte-identical agreement. It never fabricates
+    # a phone import receipt or infers progress from clocks, levels or location.
+    if result['action']=='conflict' and phone_raw is not None and not pending:
+        proof=save_lineage.continuation(device_raw,phone_raw) or save_lineage.continuation(phone_raw,device_raw)
+        if proof:
+            result=latest_save.resolve(previous,device_key,phone_key,acknowledged,pending,
+                                       verified_parent=proof['ancestor_sha256'])
+            result['continuation_proof']=proof
+            delta.atomic(root/'continuations'/(proof['descendant_sha256']+'.json'),proof)
     checked_for=previous.get('history_checked_for')
     status_revision=phone_status.get('record_metadata',{}).get('rev')
     history_pair=[device_key,status_revision]
