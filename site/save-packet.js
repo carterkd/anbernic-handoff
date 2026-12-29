@@ -2,11 +2,14 @@
 export const ROM_SHA256 = '7aa25bbf568f7cfcf6ee1cf2e9e6ff637350b3d0705c2375cabb6baa7d9739f7';
 export const ROUTE8_SHA256 = '42931df017cc08d3369441b195ad55e2227d87e995f164d67d7d3cdf170ce77f';
 export const SAVE_BYTES = 131072;
-export const MAX_PACKET_BYTES = 384 * 1024;
+export const MAX_PACKET_BYTES = 768 * 1024;
+export const MAX_PLAINTEXT_BYTES = 512 * 1024;
 export const DOWNLOAD_NAME = 'Unbound - Anbernic.sav';
 const HEX256 = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const SOURCES = new Set(['Delta', 'Anbernic', 'Both']);
+const STATES = new Set(['agreed', 'phone-ahead', 'handheld-ahead', 'conflict', 'waiting-phone']);
 
 export class SaveVerificationError extends Error {}
 
@@ -42,9 +45,76 @@ export function parseBookmarkKey(fragment) {
 export function validatePacket(packet) {
   if (!object(packet) || packet.format !== 1 || packet.cipher !== 'AES-256-GCM') reject('Unsupported backup packet.');
   const iv = base64Bytes(packet.iv, 12);
-  const ciphertext = base64Bytes(packet.ciphertext, 256 * 1024 + 16);
+  const ciphertext = base64Bytes(packet.ciphertext, MAX_PLAINTEXT_BYTES + 16);
   if (iv.length !== 12 || ciphertext.length < 17) reject('Invalid backup packet.');
   return { iv, ciphertext };
+}
+
+function validUtc(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+]00:00)$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
+}
+
+async function verifyEntry(record, cryptoProvider) {
+  if (!object(record) || !SOURCES.has(record.source) || record.rom_sha256 !== ROM_SHA256 ||
+      record.bytes !== SAVE_BYTES || typeof record.save_sha256 !== 'string' || !HEX256.test(record.save_sha256) ||
+      typeof record.source_commit !== 'string' || !COMMIT.test(record.source_commit) || !validUtc(record.backed_up_utc)) {
+    reject('This is not a verified Unbound backup.');
+  }
+  if (record.description !== undefined && (typeof record.description !== 'string' || record.description.length > 240)) {
+    reject('Invalid backup description.');
+  }
+  const save = base64Bytes(record.save_base64, SAVE_BYTES);
+  if (save.byteLength !== SAVE_BYTES) reject('Unexpected save size.');
+  const actual = Array.from(new Uint8Array(await cryptoProvider.subtle.digest('SHA-256', save)), b => b.toString(16).padStart(2, '0')).join('');
+  if (actual !== record.save_sha256) reject('The save contents did not verify.');
+  return {
+    save, sha256: actual, source: record.source, sourceCommit: record.source_commit,
+    backedUpUtc: record.backed_up_utc,
+    confirmations: [{ source: record.source, backedUpUtc: record.backed_up_utc }],
+    description: actual === ROUTE8_SHA256 ? 'Carter · 18:00 played · Route 8 · 3 badges' : 'Verified Unbound save'
+  };
+}
+
+async function verifyPayload(record, cryptoProvider) {
+  if (!object(record) || record.rom_sha256 !== ROM_SHA256) reject('This is not a verified Unbound backup.');
+  if (record.format === 1) {
+    const selected = await verifyEntry({ ...record, source: 'Anbernic' }, cryptoProvider);
+    if (selected.sha256 !== ROUTE8_SHA256) selected.description = 'Latest verified Anbernic save';
+    return { ...selected, format: 1, state: 'handheld-ahead', selectedSha256: selected.sha256,
+      selected, saves: [selected], notice: '' };
+  }
+  if (record.format !== 2 || !STATES.has(record.state) || !Array.isArray(record.saves) ||
+      record.saves.length < 1 || record.saves.length > 2 ||
+      (record.notice !== undefined && (typeof record.notice !== 'string' || record.notice.length > 1000))) {
+    reject('Invalid save selection.');
+  }
+  const unique = new Map();
+  for (const item of record.saves) {
+    const entry = await verifyEntry(item, cryptoProvider);
+    const previous = unique.get(entry.sha256);
+    if (previous) {
+      if (previous.source !== entry.source) previous.source = 'Both';
+      previous.confirmations.push(...entry.confirmations);
+    } else unique.set(entry.sha256, entry);
+  }
+  const saves = [...unique.values()];
+  let selected = null;
+  if (record.state === 'conflict') {
+    if (record.selected_sha256 !== null || saves.length !== 2 ||
+        new Set(saves.map(s => s.source)).size !== 2 || saves.some(s => s.source === 'Both')) {
+      reject('Conflicting saves require two explicit choices.');
+    }
+  } else {
+    if (typeof record.selected_sha256 !== 'string' || !HEX256.test(record.selected_sha256) ||
+        !(selected = unique.get(record.selected_sha256))) reject('Invalid save selection.');
+    if ((record.state === 'agreed' && (saves.length !== 1 || selected.source !== 'Both')) ||
+        (record.state === 'phone-ahead' && selected.source !== 'Delta') ||
+        (record.state === 'handheld-ahead' && selected.source !== 'Anbernic')) reject('Save source and selection state differ.');
+  }
+  return { ...(selected || {}), format: 2, state: record.state, selectedSha256: record.selected_sha256,
+    selected, saves, notice: record.notice || '' };
 }
 
 export async function decryptSave(packet, key, cryptoProvider = globalThis.crypto) {
@@ -63,29 +133,11 @@ export async function decryptSave(packet, key, cryptoProvider = globalThis.crypt
   } catch {
     reject('This backup could not be unlocked and verified. Open your complete private bookmark and refresh.');
   }
-  if (plaintext.byteLength > 256 * 1024) reject('Unexpected backup size.');
+  if (plaintext.byteLength > MAX_PLAINTEXT_BYTES) reject('Unexpected backup size.');
   let record;
   try { record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext)); }
   catch { reject('Invalid backup contents.'); }
-  if (!object(record) || record.format !== 1 || record.rom_sha256 !== ROM_SHA256 ||
-      record.bytes !== SAVE_BYTES || !HEX256.test(record.save_sha256 || '') ||
-      !COMMIT.test(record.source_commit || '') || typeof record.backed_up_utc !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+]00:00)$/.test(record.backed_up_utc) ||
-      !Number.isFinite(Date.parse(record.backed_up_utc))) reject('This is not a verified Unbound backup.');
-  if (record.description !== undefined && (typeof record.description !== 'string' || record.description.length > 240)) {
-    reject('Invalid backup description.');
-  }
-  const save = base64Bytes(record.save_base64, SAVE_BYTES);
-  if (save.byteLength !== SAVE_BYTES) reject('Unexpected save size.');
-  const actual = Array.from(new Uint8Array(await cryptoProvider.subtle.digest('SHA-256', save)), b => b.toString(16).padStart(2, '0')).join('');
-  if (actual !== record.save_sha256) reject('The save contents did not verify.');
-  return {
-    save,
-    sha256: actual,
-    sourceCommit: record.source_commit,
-    backedUpUtc: record.backed_up_utc,
-    description: actual === ROUTE8_SHA256 ? 'Carter · 18:00 played · Route 8 · 3 badges' : 'Latest verified Anbernic save'
-  };
+  return verifyPayload(record, cryptoProvider);
 }
 
 export async function readPacket(response) {
