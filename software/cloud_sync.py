@@ -43,8 +43,10 @@ def prepare(work,key_file,push=False):
             'state_directory':str(work/'backup-state')}
     env=game_backup.environment(config)
     if not (repository/'.git').exists():
-        subprocess.run(['git','clone','--quiet','--single-branch','--branch','native-cloud-sync',REMOTE,str(repository)],
-                       env=env,check=True,capture_output=True,timeout=60)
+        cloned=subprocess.run(['git','clone','--quiet','--single-branch','--branch','native-cloud-sync',REMOTE,str(repository)],
+                              env=env,capture_output=True,text=True,timeout=60)
+        if cloned.returncode:
+            raise RuntimeError('Private save history unavailable: '+cloned.stderr[-600:])
     else:
         game_backup.git(config,'fetch','--quiet','origin','refs/heads/native-cloud-sync')
         game_backup.git(config,'reset','--hard','FETCH_HEAD')

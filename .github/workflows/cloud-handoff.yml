@@ -41,7 +41,7 @@ jobs:
           for name,key in [('id_ed25519','BACKUP_DEPLOY_KEY'),('rclone.conf','DROPBOX_RCLONE_CONFIG')]:
               value=os.environ[key]
               if not value:raise RuntimeError('Required cloud access is missing')
-              path=root/name;path.write_text(value);path.chmod(0o600)
+              path=root/name;path.write_text(value.rstrip()+'\n');path.chmod(0o600)
           PY
           if ! command -v rclone >/dev/null; then
             sudo apt-get update -qq
