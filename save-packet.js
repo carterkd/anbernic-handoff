@@ -57,6 +57,48 @@ function validUtc(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
+export function readGameProgress(save, sha256='') {
+  if (!(save instanceof Uint8Array) || save.length!==SAVE_BYTES) return null;
+  const view=new DataView(save.buffer,save.byteOffset,save.byteLength),candidates=[];
+  const locations={'3:78':'Blizzard City','3:84':'Fallshore City'};
+  const sum=(offset,length)=>{let total=0;for(let i=0;i<length;i+=4)total=(total+view.getUint32(offset+i,true))>>>0;
+    return ((total&65535)+(total>>>16))&65535;};
+  for(const bank of [0,14*4096]){
+    const sectors=new Map(),counts=new Set();let valid=true;
+    for(let i=0;i<14;i++){
+      const at=bank+i*4096,id=view.getUint16(at+4084,true),magic=view.getUint32(at+4088,true);
+      if(magic!==0x01121999||id>=14||sectors.has(id)){valid=false;break;}
+      sectors.set(id,at);counts.add(view.getUint32(at+4092,true));
+    }
+    if(!valid||counts.size!==1||sectors.size!==14)continue;
+    const player=sectors.get(0),position=sectors.get(1);
+    if(sum(player,0xf24)!==view.getUint16(player+4086,true)||sum(position,0xff4)!==view.getUint16(position+4086,true))continue;
+    let trainer='',nameValid=true;
+    for(const c of save.subarray(player,player+8)){
+      if(c===255)break;
+      if(c>=0xbb&&c<=0xd4)trainer+=String.fromCharCode(65+c-0xbb);
+      else if(c>=0xd5&&c<=0xee)trainer+=String.fromCharCode(97+c-0xd5);
+      else if(c>=0xa1&&c<=0xaa)trainer+=String.fromCharCode(48+c-0xa1);
+      else if(c===0)trainer+=' ';else{nameValid=false;break;}
+    }
+    trainer=trainer.trim();
+    const hours=view.getUint16(player+14,true),minutes=save[player+16];
+    if(!nameValid||!trainer||hours>9999||minutes>=60||save[player+17]>=60)continue;
+    const mapGroup=save[position+4],mapNumber=save[position+5];
+    const result={trainer,hours,minutes,playTime:hours+':'+String(minutes).padStart(2,'0'),
+      mapGroup,mapNumber,location:locations[mapGroup+':'+mapNumber]||null};
+    if(sha256===ROUTE8_SHA256){result.location='Route 8';result.badges=3;}
+    candidates.push({counter:[...counts][0],result});
+  }
+  if(!candidates.length)return null;
+  let selected=candidates[0];
+  for(const candidate of candidates.slice(1)){
+    const difference=(candidate.counter-selected.counter)>>>0;
+    if(difference>0&&difference<0x80000000)selected=candidate;
+  }
+  return selected.result;
+}
+
 async function verifyEntry(record, cryptoProvider) {
   if (!object(record) || !SOURCES.has(record.source) || record.rom_sha256 !== ROM_SHA256 ||
       record.bytes !== SAVE_BYTES || typeof record.save_sha256 !== 'string' || !HEX256.test(record.save_sha256) ||
@@ -74,19 +116,22 @@ async function verifyEntry(record, cryptoProvider) {
   if (save.byteLength !== SAVE_BYTES) reject('Unexpected save size.');
   const actual = Array.from(new Uint8Array(await cryptoProvider.subtle.digest('SHA-256', save)), b => b.toString(16).padStart(2, '0')).join('');
   if (actual !== record.save_sha256) reject('The save contents did not verify.');
+  const gameProgress=readGameProgress(save,actual);
   return {
     save, sha256: actual, source: record.source, sourceCommit: record.source_commit,
     backedUpUtc: record.backed_up_utc,
     saveTimeUtc: record.save_time_utc || null, saveTimeKind: record.save_time_kind || null,
     confirmations: [{ source: record.source, backedUpUtc: record.backed_up_utc }],
-    description: actual === ROUTE8_SHA256 ? 'Carter · 18:00 played · Route 8 · 3 badges' : 'Verified Unbound save'
+    gameProgress,
+    description: gameProgress ? (gameProgress.location||'Location not recorded')+' · '+gameProgress.playTime+' played' :
+      actual === ROUTE8_SHA256 ? 'Carter · 18:00 played · Route 8 · 3 badges' : 'Verified Unbound save'
   };
 }
 
 export function describeSaveTime(entry, now = Date.now()) {
   const value = entry.saveTimeUtc || entry.backedUpUtc;
-  const label = entry.saveTimeKind === 'file_updated' ? 'Save file updated' :
-    entry.saveTimeKind === 'delta_upload' ? 'Delta upload' : 'Save backup captured';
+  const label = entry.saveTimeKind === 'file_updated' ? 'Last save file update' :
+    entry.saveTimeKind === 'delta_upload' ? 'Last save uploaded from Delta' : 'Save backed up';
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return 'Recorded save time unavailable';
   const formatted = new Intl.DateTimeFormat(undefined, {year:'numeric',month:'short',day:'numeric',
@@ -102,7 +147,7 @@ async function verifyPayload(record, cryptoProvider) {
   if (!object(record) || record.rom_sha256 !== ROM_SHA256) reject('This is not a verified Unbound backup.');
   if (record.format === 1) {
     const selected = await verifyEntry({ ...record, source: 'Anbernic' }, cryptoProvider);
-    if (selected.sha256 !== ROUTE8_SHA256) selected.description = 'Latest verified Anbernic save';
+    if (!selected.gameProgress && selected.sha256 !== ROUTE8_SHA256) selected.description = 'Latest verified Anbernic save';
     return { ...selected, format: 1, state: 'handheld-ahead', selectedSha256: selected.sha256,
       selected, saves: [selected], notice: '' };
   }
@@ -134,8 +179,14 @@ async function verifyPayload(record, cryptoProvider) {
         (record.state === 'phone-ahead' && selected.source !== 'Delta') ||
         (record.state === 'handheld-ahead' && selected.source !== 'Anbernic')) reject('Save source and selection state differ.');
   }
+  let warning=record.notice||'';
+  const summary=record.save_summary_text;
+  if(typeof summary==='string'&&summary.length<=600){
+    if(warning===summary)warning='';
+    else if(warning.endsWith('\n\n'+summary))warning=warning.slice(0,-summary.length-2);
+  }
   return { ...(selected || {}), format: 2, state: record.state, selectedSha256: record.selected_sha256,
-    selected, saves, notice: record.notice || '' };
+    selected, saves, notice: warning };
 }
 
 export async function decryptSave(packet, key, cryptoProvider = globalThis.crypto) {

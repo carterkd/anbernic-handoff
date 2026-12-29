@@ -1,5 +1,5 @@
-import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket, readStatus, checkFreshness, describeSaveTime } from './save-packet.js?v=7';
-import { requestCloudCheck, publicationMatchesCheck } from './on-demand.js?v=7';
+import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket, readStatus, checkFreshness, describeSaveTime } from './save-packet.js?v=8';
+import { requestCloudCheck, publicationMatchesCheck } from './on-demand.js?v=8';
 
 const download = document.querySelector('#download');
 const refresh = document.querySelector('#refresh');
@@ -7,7 +7,14 @@ const status = document.querySelector('#status');
 const progress = document.querySelector('#progress');
 const source = document.querySelector('#source');
 const stamp = document.querySelector('#backup-time');
-const saveTime = document.querySelector('#save-time');
+// Keep older cached page shells usable while their script assets update.
+const saveTime = document.querySelector('#save-time') || Object.assign(document.createElement('p'),{id:'save-time',className:'save-time'});
+const saveDetails = document.querySelector('#save-details') || Object.assign(document.createElement('div'),{id:'save-details',className:'save-details',hidden:true});
+const playTime = document.querySelector('#play-time') || Object.assign(document.createElement('p'),{id:'play-time',className:'play-time'});
+if(!saveDetails.isConnected){
+  status.after(saveDetails);
+  for(const element of [progress,playTime,saveTime,source,stamp])if(element)saveDetails.append(element);
+}
 const notice = document.querySelector('#notice');
 const freshnessNotice = document.querySelector('#freshness');
 const choices = document.querySelector('#choices');
@@ -48,6 +55,7 @@ function finishSyncProgress(ok){
   syncPanel.classList.add(ok?'finished':'failed');
   syncLabel.textContent=ok?'Save checked and verified.':'Live check unavailable — preserved backup shown when possible.';
   syncSteps.forEach(step=>{step.removeAttribute('aria-current');if(ok)step.className='complete';});
+  if(ok)syncPanel.hidden=true;
 }
 
 function retireDownloads() {
@@ -128,7 +136,11 @@ function showConflict(payload) {
 
 function showSelected(payload, fresh) {
   const entry = payload.selected;
-  progress.textContent = fresh ? entry.description : entry.description.replace(/^Latest verified /, 'Last verified ');
+  const game=entry.gameProgress;
+  progress.textContent = game?.location || (game ? 'Location not recorded' : 'Saved-game details unavailable');
+  playTime.textContent = game ? game.hours+' hr '+game.minutes+' min played'+
+    ' · '+game.trainer+(game.badges!==undefined?' · '+game.badges+' badges':'') : 'The save is verified, but its gameplay details could not be read.';
+  saveDetails.hidden=false;
   source.textContent = 'Source: ' + sourceName(entry);
   saveTime.textContent = describeSaveTime(entry);
   saveTime.hidden = false;
@@ -139,7 +151,7 @@ function showSelected(payload, fresh) {
     status.textContent = 'Delta sync is pending. This is the last confirmed save.';
   } else {
     status.className = 'status ready';
-    status.textContent = payload.state === 'agreed' ? 'Delta and Anbernic match. Verified and ready.' : 'Verified and ready for Delta.';
+    status.textContent = fresh ? (game?.location ? 'Ready to continue in '+game.location+'.' : 'Verified save ready to continue.') : 'Last verified save shown.';
   }
   download.disabled = false;
 }
@@ -157,6 +169,8 @@ async function checkBackup() {
   progress.textContent = 'Your verified progress';
   source.textContent = '';
   saveTime.hidden = true;
+  saveDetails.hidden = true;
+  playTime.textContent = '';
   notice.hidden = true;
   notice.textContent = '';
   freshnessNotice.hidden = true;
