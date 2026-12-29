@@ -29,7 +29,7 @@ def publish(dist,checkout):
             if path.is_dir():shutil.rmtree(path)
             else:path.unlink()
     for path in dist.iterdir():
-        assert path.name in {'index.html','app.js','save-packet.js','style.css','icon.svg','packet.json','.nojekyll'}
+        assert path.name in {'index.html','app.js','save-packet.js','style.css','icon.svg','packet.json','status.json','.nojekyll'}
         assert path.is_file() and not path.is_symlink()
         shutil.copyfile(path,checkout/path.name)
     git('-C',str(checkout),'config','user.name','Anbernic Cloud Handoff')

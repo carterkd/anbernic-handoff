@@ -108,6 +108,10 @@ def prepare(work,key_file,push=False):
     (output/'.nojekyll').write_text('')
     previous=work/'previous-packet.json'
     subprocess.run(['node',str(ROOT/'software/packet.mjs'),'seal',str(private),str(output/'packet.json'),str(previous)],check=True)
+    packet=json.loads((output/'packet.json').read_text())
+    (output/'status.json').write_text(json.dumps({'format':1,
+        'checked_utc':datetime.now(timezone.utc).isoformat(),'packet_iv':packet['iv'],
+        'decision_version':resolution['decision_version']})+'\n')
     is_new=not previous.exists() or previous.read_bytes()!=(output/'packet.json').read_bytes()
     summary={'device_save_verified':True,'restored_phone_archive_files':count,
              'phone_coherent':phone_ok,'phone_cache_changed':changed,'phone_history_pushed':push and changed,
