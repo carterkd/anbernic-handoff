@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -36,6 +37,9 @@ def files_changed(cache,manifest):
 
 
 def prepare(work,key_file,push=False):
+    check_id=os.environ.get('HANDOFF_CHECK_ID','')
+    if check_id and not re.fullmatch(r'[0-9a-f]{32}',check_id):
+        raise ValueError('Invalid cloud check request identifier')
     work.mkdir(mode=0o700,parents=True,exist_ok=True)
     repository=work/'private-reader'
     config={'repository':str(repository),'remote':REMOTE,'branch':'native-cloud-sync',
@@ -95,7 +99,7 @@ def prepare(work,key_file,push=False):
     native_commit=game_backup.git(config,'rev-parse','HEAD').decode().strip()
     payload=sync_resolution.payload(cache,resolution,native_commit)
     frontend=hashlib.sha256()
-    assets=['index.html','app.js','save-packet.js','style.css']
+    assets=['index.html','app.js','save-packet.js','on-demand.js','style.css']
     for name in assets:
         path=ROOT/'site'/name
         frontend.update(name.encode());frontend.update(path.read_bytes())
@@ -109,9 +113,15 @@ def prepare(work,key_file,push=False):
     previous=work/'previous-packet.json'
     subprocess.run(['node',str(ROOT/'software/packet.mjs'),'seal',str(private),str(output/'packet.json'),str(previous)],check=True)
     packet=json.loads((output/'packet.json').read_text())
-    (output/'status.json').write_text(json.dumps({'format':1,
+    public_status={'format':1,
         'checked_utc':datetime.now(timezone.utc).isoformat(),'packet_iv':packet['iv'],
-        'decision_version':resolution['decision_version']})+'\n')
+        'decision_version':resolution['decision_version']}
+    if check_id:
+        run_id=os.environ.get('GITHUB_RUN_ID','')
+        if not re.fullmatch(r'[1-9][0-9]{0,15}',run_id):
+            raise ValueError('Missing cloud workflow run identifier')
+        public_status.update(check_id=check_id,workflow_run_id=int(run_id))
+    (output/'status.json').write_text(json.dumps(public_status)+'\n')
     is_new=not previous.exists() or previous.read_bytes()!=(output/'packet.json').read_bytes()
     summary={'device_save_verified':True,'restored_phone_archive_files':count,
              'phone_coherent':phone_ok,'phone_cache_changed':changed,'phone_history_pushed':push and changed,

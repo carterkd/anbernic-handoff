@@ -12,12 +12,16 @@ WebCrypto opens it locally and verifies the save identity, size and SHA256.
 The fragment is not sent in HTTP requests. Keep the complete bookmark private.
 
 This page and its scheduled cloud processing do not require a home computer.
-A scheduled-only Cloudflare Workers Free timer dispatches this workflow every
-five minutes through a dedicated private GitHub App installed only on this
-public repository. The timer holds its dedicated App key and no save data,
-Dropbox credential, private backup key or bookmark key. GitHub processes and
-publishes each update; queue or deployment delays remain visible in the page's
-cloud-check time and overdue warning. There is one active scheduler.
+Opening the page, pressing Refresh, or launching Unbound on the handheld requests
+a fresh comparison of both providers. An authenticated Cloudflare Workers Free
+endpoint dispatches this workflow through a dedicated private GitHub App
+installed only on this public repository. There is no periodic schedule or idle
+polling. The endpoint holds its dedicated App key and separate check capabilities;
+it has no save data, Dropbox credential, private backup key or bookmark key.
+The browser derives its check capability with standard HKDF without sending the
+bookmark's save-decryption key. The page and handheld wait for the exact request's
+successful workflow and matching publication before treating the check as live.
+Version history, provider validation and conflict preservation remain in place.
 Anbernic must have Wi-Fi to upload new backups. Delta's ordinary save import
 remains manual. Save inside the game and return to the app's library when
 switching devices. Do not resume an old emulator save-state over imported progress.

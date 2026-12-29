@@ -1,14 +1,21 @@
 name: Cloud save handoff
+run-name: "Check saves ${{ inputs.check_id || github.run_id }}"
 
 on:
   workflow_dispatch:
+    inputs:
+      check_id:
+        description: 'On-demand request identifier'
+        required: false
+        type: string
+        default: ''
   push:
     branches: [main]
     paths: ['site/**', 'software/**', '.github/workflows/cloud-handoff.yml']
 
 concurrency:
   group: cloud-save-handoff
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -28,6 +35,9 @@ jobs:
           persist-credentials: false
       - name: Check save selection and provider validation
         run: python3 -m unittest discover -s software -p 'test_*.py' -q
+      - name: Check on-demand request guards
+        if: github.event_name == 'push'
+        run: node --test site/on-demand.test.mjs
       - name: Prepare scoped cloud access
         env:
           BACKUP_DEPLOY_KEY: ${{ secrets.BACKUP_DEPLOY_KEY }}
@@ -58,6 +68,7 @@ jobs:
         env:
           CLOUD_HANDOFF_KEY: ${{ secrets.CLOUD_HANDOFF_KEY }}
           RCLONE_CONFIG: ${{ runner.temp }}/handoff-private/rclone.conf
+          HANDOFF_CHECK_ID: ${{ inputs.check_id }}
         run: python3 software/cloud_sync.py --work "$RUNNER_TEMP/handoff-work" --ssh-key "$RUNNER_TEMP/handoff-private/id_ed25519" --push-phone
       - name: Keep the published site version
         if: steps.sync.outputs.publish_needed == 'true'

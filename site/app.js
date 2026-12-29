@@ -1,4 +1,5 @@
-import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket, readStatus, checkFreshness } from './save-packet.js?v=4';
+import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket, readStatus, checkFreshness } from './save-packet.js?v=5';
+import { requestCloudCheck, publicationMatchesCheck } from './on-demand.js?v=5';
 
 const download = document.querySelector('#download');
 const refresh = document.querySelector('#refresh');
@@ -15,6 +16,7 @@ let checking = false;
 let pendingController = null;
 let rerun = false;
 let lastVerifiedStamp = '';
+let lastFinishedAt = 0;
 const objectUrls = new Map();
 
 function retireDownloads() {
@@ -128,7 +130,16 @@ async function checkBackup() {
     if (!globalThis.isSecureContext || !globalThis.crypto?.subtle) throw new Error('Open this page through its secure private bookmark in Safari.');
     key = parseBookmarkKey(fragment);
     pendingController = new AbortController();
-    timeout = setTimeout(() => pendingController?.abort(), 20000);
+    timeout = setTimeout(() => pendingController?.abort(), 170000);
+    let receipt=null;
+    try {
+      receipt=await requestCloudCheck(key,{signal:pendingController.signal,
+        onProgress:text=>{status.textContent=text;}});
+    } catch {
+      status.textContent='Live check unavailable. Verifying your preserved backup…';
+    }
+    clearTimeout(timeout);
+    timeout=setTimeout(()=>pendingController?.abort(),20000);
     const packetUrl = new URL('./packet.json', location.href);
     packetUrl.hash = '';
     packetUrl.search = '?check=' + Date.now();
@@ -153,11 +164,13 @@ async function checkBackup() {
     verified = payload;
     const health = statusResult.status === 'fulfilled'
       ? checkFreshness(statusResult.value.data, packet, statusResult.value.now) : { fresh: false };
+    health.fresh=Boolean(health.fresh&&statusResult.status==='fulfilled'
+      &&publicationMatchesCheck(statusResult.value.data,receipt));
     download.textContent = health.fresh ? 'Download latest save · 128 KB' : 'Download last verified save · 128 KB';
     freshnessNotice.hidden = false;
     freshnessNotice.className = health.fresh ? 'small' : 'status pending';
     freshnessNotice.textContent = health.fresh ? 'Cloud checked: ' + backupTime(health.checkedUtc)
-      : 'Cloud check overdue/unavailable; showing last verified progress';
+      : 'Could not complete a live check; showing the last verified backup.';
     notice.textContent = health.fresh ? payload.notice : payload.notice.replace(/\blatest\b/gi, 'last');
     notice.hidden = !payload.notice;
     payload.state === 'conflict' ? showConflict(payload) : showSelected(payload, health.fresh);
@@ -178,6 +191,7 @@ async function checkBackup() {
     clearTimeout(timeout);
     pendingController = null;
     checking = false;
+    lastFinishedAt=Date.now();
     refresh.disabled = false;
     refresh.textContent = 'Refresh backup';
     if (rerun) { rerun = false; queueMicrotask(checkBackup); }
@@ -189,4 +203,8 @@ download.addEventListener('click', () => {
 });
 refresh.addEventListener('click', checkBackup);
 window.addEventListener('hashchange', checkBackup);
+window.addEventListener('pageshow',event=>{if(event.persisted&&!checking)checkBackup();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'&&!checking&&Date.now()-lastFinishedAt>30000)checkBackup();
+});
 checkBackup();
