@@ -1,4 +1,4 @@
-import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket } from './save-packet.js?v=3';
+import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket, readStatus, checkFreshness } from './save-packet.js?v=4';
 
 const download = document.querySelector('#download');
 const refresh = document.querySelector('#refresh');
@@ -7,6 +7,7 @@ const progress = document.querySelector('#progress');
 const source = document.querySelector('#source');
 const stamp = document.querySelector('#backup-time');
 const notice = document.querySelector('#notice');
+const freshnessNotice = document.querySelector('#freshness');
 const choices = document.querySelector('#choices');
 const downloaded = document.querySelector('#downloaded');
 let verified = null;
@@ -89,9 +90,9 @@ function showConflict(payload) {
   lastVerifiedStamp = 'two separate saves from Delta and Anbernic';
 }
 
-function showSelected(payload) {
+function showSelected(payload, fresh) {
   const entry = payload.selected;
-  progress.textContent = entry.description;
+  progress.textContent = fresh ? entry.description : entry.description.replace(/^Latest verified /, 'Last verified ');
   source.textContent = 'Source: ' + sourceName(entry);
   lastVerifiedStamp = entryTimes(entry);
   stamp.textContent = 'Cloud backup: ' + lastVerifiedStamp;
@@ -114,10 +115,12 @@ async function checkBackup() {
   retireDownloads();
   status.className = 'status';
   status.textContent = 'Checking your cloud backup…';
-  progress.textContent = 'Your latest confirmed progress';
+  progress.textContent = 'Your verified progress';
   source.textContent = '';
   notice.hidden = true;
   notice.textContent = '';
+  freshnessNotice.hidden = true;
+  freshnessNotice.textContent = '';
   stamp.textContent = lastVerifiedStamp ? 'Previously verified — ' + lastVerifiedStamp : '';
   const fragment = location.hash;
   let key, timeout;
@@ -129,17 +132,35 @@ async function checkBackup() {
     const packetUrl = new URL('./packet.json', location.href);
     packetUrl.hash = '';
     packetUrl.search = '?check=' + Date.now();
-    const response = await fetch(packetUrl, {
+    const options = {
       cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', mode: 'same-origin',
       signal: pendingController.signal
-    });
-    const packet = await readPacket(response);
+    };
+    const statusUrl = new URL('./status.json', location.href);
+    statusUrl.hash = '';
+    statusUrl.search = '?check=' + Date.now();
+    const [packetResult, statusResult] = await Promise.allSettled([
+      fetch(packetUrl, options).then(readPacket),
+      fetch(statusUrl, options).then(async response => {
+        const httpDate = Date.parse(response.headers.get('date'));
+        return { data: await readStatus(response), now: Number.isFinite(httpDate) ? httpDate : Date.now() };
+      })
+    ]);
+    if (packetResult.status !== 'fulfilled') throw packetResult.reason;
+    const packet = packetResult.value;
     const payload = await decryptSave(packet, key);
     if (fragment !== location.hash) throw new Error('Bookmark changed during verification.');
     verified = payload;
-    notice.textContent = payload.notice;
+    const health = statusResult.status === 'fulfilled'
+      ? checkFreshness(statusResult.value.data, packet, statusResult.value.now) : { fresh: false };
+    download.textContent = health.fresh ? 'Download latest save · 128 KB' : 'Download last verified save · 128 KB';
+    freshnessNotice.hidden = false;
+    freshnessNotice.className = health.fresh ? 'small' : 'status pending';
+    freshnessNotice.textContent = health.fresh ? 'Cloud checked: ' + backupTime(health.checkedUtc)
+      : 'Cloud check overdue/unavailable; showing last verified progress';
+    notice.textContent = health.fresh ? payload.notice : payload.notice.replace(/\blatest\b/gi, 'last');
     notice.hidden = !payload.notice;
-    payload.state === 'conflict' ? showConflict(payload) : showSelected(payload);
+    payload.state === 'conflict' ? showConflict(payload) : showSelected(payload, health.fresh);
   } catch (error) {
     retireDownloads();
     source.textContent = '';

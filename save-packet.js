@@ -4,6 +4,7 @@ export const ROUTE8_SHA256 = '42931df017cc08d3369441b195ad55e2227d87e995f164d67d
 export const SAVE_BYTES = 131072;
 export const MAX_PACKET_BYTES = 768 * 1024;
 export const MAX_PLAINTEXT_BYTES = 512 * 1024;
+export const MAX_STATUS_BYTES = 4096;
 export const DOWNLOAD_NAME = 'Unbound - Latest.sav';
 const HEX256 = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
@@ -140,10 +141,23 @@ export async function decryptSave(packet, key, cryptoProvider = globalThis.crypt
   return verifyPayload(record, cryptoProvider);
 }
 
-export async function readPacket(response) {
+export function checkFreshness(status, packet, now = Date.now()) {
+  if (!object(status) || status.format !== 1 || !validUtc(status.checked_utc) ||
+      !Number.isSafeInteger(status.decision_version) || status.decision_version < 0 ||
+      typeof status.packet_iv !== 'string' || !/^[A-Za-z0-9+/]{16}$/.test(status.packet_iv) ||
+      status.packet_iv !== packet?.iv || !Number.isFinite(now)) return { fresh: false };
+  const age = now - Date.parse(status.checked_utc);
+  return { fresh: age >= -2 * 60 * 1000 && age <= 20 * 60 * 1000, checkedUtc: status.checked_utc };
+}
+
+export function readStatus(response) {
+  return readPacket(response, MAX_STATUS_BYTES);
+}
+
+export async function readPacket(response, maxBytes = MAX_PACKET_BYTES) {
   if (!response.ok) throw new Error(response.status === 404 ? 'No cloud backup is published yet. Try again after the next handheld backup.' : 'The cloud backup is unavailable. Please refresh in a moment.');
   const stated = response.headers.get('content-length');
-  if (stated !== null && (!/^\d+$/.test(stated) || Number(stated) > MAX_PACKET_BYTES)) reject('Unexpected backup packet size.');
+  if (stated !== null && (!/^\d+$/.test(stated) || Number(stated) > maxBytes)) reject('Unexpected backup packet size.');
   const reader = response.body?.getReader();
   let data;
   if (reader) {
@@ -154,7 +168,7 @@ export async function readPacket(response) {
         const { value, done } = await reader.read();
         if (done) break;
         length += value.byteLength;
-        if (length > MAX_PACKET_BYTES) { await reader.cancel(); reject('Unexpected backup packet size.'); }
+        if (length > maxBytes) { await reader.cancel(); reject('Unexpected backup packet size.'); }
         chunks.push(value);
       }
     } finally { reader.releaseLock(); }
@@ -163,7 +177,7 @@ export async function readPacket(response) {
     for (const part of chunks) { data.set(part, offset); offset += part.byteLength; }
   } else {
     data = new Uint8Array(await response.arrayBuffer());
-    if (data.byteLength > MAX_PACKET_BYTES) reject('Unexpected backup packet size.');
+    if (data.byteLength > maxBytes) reject('Unexpected backup packet size.');
   }
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)); }
   catch { reject('Invalid cloud backup packet.'); }
