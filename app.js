@@ -1,4 +1,4 @@
-import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket } from './save-packet.js?v=2';
+import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket } from './save-packet.js?v=3';
 
 const download = document.querySelector('#download');
 const refresh = document.querySelector('#refresh');
@@ -54,7 +54,7 @@ function downloadEntry(entry) {
   link.click();
   link.remove();
   downloaded.hidden = false;
-  downloaded.textContent = sourceName(entry) + ' save download started. Import the newest Unbound - Anbernic save in Delta. A download does not confirm an import.';
+  downloaded.textContent = sourceName(entry) + ' save download started. Import the newest Unbound - Latest save in Delta. A download does not confirm an import.';
 }
 
 function showConflict(payload) {
