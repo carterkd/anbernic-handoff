@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="theme-color" content="#f5f7fa">
+  <title>Unbound → Delta</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+<main>
+  <h1>Continue in Delta</h1>
+  <p>Your cloud backup, ready wherever you play. Each download is just a 128 KB save; your game and controls stay in Delta.</p>
+  <section class="save-card" aria-label="Anbernic backup">
+    <p id="progress" class="progress">Your Anbernic progress</p>
+    <p id="backup-time" class="small"></p>
+    <p id="status" class="status" role="status" aria-live="polite">Checking your cloud backup…</p>
+    <button id="download" class="primary" type="button" disabled>Download save · 128 KB</button>
+    <button id="refresh" class="secondary" type="button">Refresh backup</button>
+    <p id="downloaded" class="small" hidden></p>
+  </section>
+  <h2>Import in Delta</h2>
+  <ol>
+    <li>Tap Download save. Choose Download if Safari asks.</li>
+    <li>In Delta’s library, hold Unbound → <i>Manage Save File → Import Save File</i>. In Downloads, choose the newest <i>Unbound - Anbernic</i> save. Safari may add a number, such as <i>Unbound - Anbernic (1).sav</i>.</li>
+    <li>Open Unbound and choose <i>Continue</i>.</li>
+  </ol>
+  <p class="small">Return to Delta’s library before importing. You can delete the downloaded .sav after import; your backup history stays in the cloud.</p>
+  <details>
+    <summary>Keep this page handy</summary>
+    <p>Keep your complete private bookmark. In Safari, Share → Add to Home Screen is optional. If the shortcut asks for the private bookmark, open the original full bookmark again.</p>
+    <p class="small">Keep the bookmark private. Its ending unlocks your encrypted save on this device.</p>
+  </details>
+  <h2>When switching devices</h2>
+  <p>On Anbernic, save inside Pokémon, exit the game and let its Wi-Fi backup finish. Check the cloud backup time above before importing.</p>
+  <p>After playing on your phone, save inside Pokémon, return to Delta’s library and let Delta Sync finish.</p>
+  <noscript><p class="status error">JavaScript is needed to unlock and verify your encrypted backup in this browser.</p></noscript>
+</main>
+</body>
+</html>
