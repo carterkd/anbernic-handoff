@@ -22,4 +22,21 @@ ol { padding-left: 23px; }
 details { margin: 22px 0; }
 summary { color: #165fbd; cursor: pointer; }
 [hidden] { display: none !important; }
+.sync-progress { border: 1px solid #d6e4f3; border-radius: 10px; padding: 14px; margin: 14px 0; background: #f5f9ff; }
+.sync-heading { display: flex; align-items: center; gap: 12px; }
+.sync-heading p { margin: 0; font-size: 16px; color: #173e6c; }
+.sync-spinner { flex: 0 0 22px; width: 22px; height: 22px; border: 3px solid #d5e3f2; border-top-color: #165fbd; border-radius: 50%; animation: sync-spin .8s linear infinite; }
+.sync-steps { list-style: none; padding: 0; margin: 14px 0 8px; font-size: 14px; color: #637286; }
+.sync-steps li { margin: 7px 0; padding-left: 25px; position: relative; }
+.sync-steps li::before { content: ''; position: absolute; left: 2px; top: .4em; width: 10px; height: 10px; border: 2px solid #a8b8c9; border-radius: 50%; }
+.sync-steps .complete { color: #20572e; }
+.sync-steps .complete::before { content: '✓'; color: #20572e; border: 0; top: 0; font-size: 16px; }
+.sync-steps .active { color: #164e92; font-weight: 600; }
+.sync-steps .active::before { border-color: #165fbd; background: #165fbd; }
+.sync-progress.finished .sync-spinner { animation: none; border-color: #6caa80; }
+.sync-progress.failed .sync-spinner { animation: none; border-color: #bc9156; }
+.sync-progress.failed { background: #fff9ec; border-color: #e6cfaa; }
+#sync-elapsed { margin: 8px 0 0; font-size: 13px; }
+@keyframes sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sync-spinner { animation: none; } }
 @media (prefers-reduced-motion: no-preference) { button { transition: background-color .12s ease; } }
