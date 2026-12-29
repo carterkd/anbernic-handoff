@@ -14,6 +14,8 @@ import time
 import game_backup
 import delta_readonly_sync as delta
 import handheld_phone_export as exporter
+import dropbox_revisions as revisions
+import sync_resolution
 from save_handoff import GitSnapshot
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -66,29 +68,32 @@ def prepare(work,key_file,push=False):
         'games':[{'title':'Pokémon Unbound','rom_sha1':ROM_SHA1,'rom_sha256':ROM_SHA256,
                   'delta_identifier':DELTA_ID,'accepted_save_sizes':[131072]}]}
     phone_ok=False
+    revision_reader=None
     try:
-        phone_status=delta.poll(phone_config)
+        revision_reader=revisions.DropboxReader.from_rclone(phone_config['remote_folder'])
+        phone_raw,phone_metadata,phone_status=revisions.capture(phone_config,revision_reader)
         phone_ok=True
     except (delta.NotReady,subprocess.TimeoutExpired):
-        phone_status={'state':'waiting','previous_archives_preserved':True}
+        phone_status={'state':'waiting','previous_archives_preserved':True,'phone_pending':True}
+        phone_raw,phone_metadata=sync_resolution.cached_phone(cache)
     (work/'phone-status.json').write_text(json.dumps(phone_status,indent=2)+'\n')
     reader=GitSnapshot(dict(config,branch='rg35xx-pro'))
     raw,metadata=exporter.device(config,reader,reader.fetch())
-    if phone_ok:
-        mobile=json.loads((cache/ROM_SHA1/'latest.json').read_text())
-        if mobile['sha256']==metadata['sha256']:
-            exporter.agreement_receipt({'phone_cache':str(cache/ROM_SHA1)},metadata,mobile,time.time())
+    device_manifest=json.loads(reader.show(metadata['source_commit'],'latest.json'))
+    agreement_path='phone-handoff/agreement.json'
+    device_ack=None
+    if agreement_path in device_manifest['files']:
+        device_ack=json.loads(reader.file(metadata['source_commit'],device_manifest,agreement_path,256*1024))
+    resolution=sync_resolution.build(cache,raw,metadata,phone_raw,phone_metadata,phone_status,
+        reader=revision_reader if phone_ok else None,game=phone_config['games'][0],device_ack=device_ack)
     changed=files_changed(cache,old)
     if push and changed:
         config['sources']=[{'label':'delta-phone','path':str(cache)}]
         result=game_backup.snapshot(config,'Cloud Delta capture and handoff observation')
         if result['problems']:raise RuntimeError('Phone backup capture was incomplete')
         game_backup.upload(config)
-    payload={'format':1,'rom_sha256':ROM_SHA256,'save_sha256':hashlib.sha256(raw).hexdigest(),
-             'save_base64':base64.b64encode(raw).decode(),'bytes':len(raw),
-             'source_commit':metadata['source_commit'],'backed_up_utc':metadata['captured_at']}
-    if payload['save_sha256']==exporter.KNOWN_ROUTE8:
-        payload['description']='Carter · 18:00 played · Route 8 · 3 badges'
+    native_commit=game_backup.git(config,'rev-parse','HEAD').decode().strip()
+    payload=sync_resolution.payload(cache,resolution,native_commit)
     frontend=hashlib.sha256()
     assets=['index.html','app.js','save-packet.js','style.css']
     for name in assets:
@@ -106,7 +111,8 @@ def prepare(work,key_file,push=False):
     is_new=not previous.exists() or previous.read_bytes()!=(output/'packet.json').read_bytes()
     summary={'device_save_verified':True,'restored_phone_archive_files':count,
              'phone_coherent':phone_ok,'phone_cache_changed':changed,'phone_history_pushed':push and changed,
-             'publish_needed':is_new,'download_bytes':len(raw),'laptop_required':False}
+             'publish_needed':is_new,'download_bytes':131072,'laptop_required':False,
+             'resolution_action':resolution['action'],'selected_source':resolution['selected_source']}
     (work/'result.json').write_text(json.dumps(summary,indent=2)+'\n')
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('publish_needed='+str(is_new).lower()+'\n')

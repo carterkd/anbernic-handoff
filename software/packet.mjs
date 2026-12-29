@@ -28,5 +28,6 @@ if (process.argv[2] === 'seal') {
   } catch {}
   packet ??= seal(payload,process.env.CLOUD_HANDOFF_KEY);
   writeFileSync(process.argv[4],JSON.stringify(packet)+'\n');
-  console.log(JSON.stringify({sealed:true,bytes:Buffer.from(payload.save_base64,'base64').length}));
+  console.log(JSON.stringify({sealed:true,bytes:payload.format===2 ? 131072 : Buffer.from(payload.save_base64,'base64').length,
+                             choices:payload.saves?.length??1}));
 }
