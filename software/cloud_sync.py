@@ -57,6 +57,11 @@ def prepare(work,key_file,push=False):
     if restored.exists():shutil.rmtree(restored)
     count=game_backup.restore(config,restored)
     cache=restored/'delta-phone';cache.mkdir(exist_ok=True)
+    descriptor=cache/'service-state/cloud-service.json'
+    if not descriptor.exists():
+        delta.atomic(descriptor,{'format':1,'service':'GitHub Actions cloud handoff',
+            'page':'https://carterkd.github.io/anbernic-handoff/',
+            'laptop_required':False,'delta_managed_storage_writes':False})
     phone_config={'remote':'dropbox','remote_folder':'dropbox:Delta Emulator','cache':str(cache),
         'games':[{'title':'Pokémon Unbound','rom_sha1':ROM_SHA1,'rom_sha256':ROM_SHA256,
                   'delta_identifier':DELTA_ID,'accepted_save_sizes':[131072]}]}
