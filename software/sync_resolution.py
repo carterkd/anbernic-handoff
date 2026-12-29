@@ -9,6 +9,7 @@ import delta_readonly_sync as delta
 import dropbox_revisions as revisions
 import latest_save
 import handheld_phone_export as exporter
+import save_progress
 
 
 def cached_phone(cache):
@@ -110,11 +111,22 @@ def payload(cache,resolution,native_commit):
     result={k:resolution[k] for k in ['rom_sha256','state','selected_sha256']}
     result['format']=2
     result['saves']=[]
+    summary=''
     for entry in resolution['saves']:
         key=entry['save_sha256'];raw=(root/'versions'/(key+'.sav')).read_bytes()
         if len(raw)!=131072 or hashlib.sha256(raw).hexdigest()!=key:raise ValueError('Selected archive did not verify')
         item=dict(entry,save_base64=base64.b64encode(raw).decode())
+        progress=save_progress.read_progress(raw)
+        if progress:item['game_progress']=progress
+        if key==resolution['selected_sha256']:summary=save_progress.public_summary(entry,progress)
         item.setdefault('source_commit',native_commit)
         result['saves'].append(item)
-    if resolution.get('notice'):result['notice']=resolution['notice']
+    warnings=resolution.get('notice','')
+    if len(summary)+(len(warnings)+2 if warnings else 0)>1000:summary=''
+    if summary:
+        # Existing bookmarked pages already display notice. They receive useful
+        # save details immediately, even before their cached UI code reloads.
+        result['save_summary_text']=summary
+        result['notice']='\n\n'.join(part for part in [warnings,summary] if part)
+    elif warnings:result['notice']=warnings
     return result

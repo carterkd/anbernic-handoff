@@ -8,6 +8,11 @@ p { margin: 12px 0; }
 .progress { margin-top: 0; font-size: 19px; }
 .small { color: #49596d; font-size: 15px; }
 .save-time { color: #173e6c; font-size: 17px; padding: 11px 12px; border-radius: 8px; background: #eef5fd; }
+.save-details { margin: 14px 0; padding: 16px; border: 1px solid #d7e6f7; border-radius: 10px; background: #f8fbff; }
+.eyebrow { margin: 0 0 5px; font-size: 13px; color: #50657b; text-transform: uppercase; letter-spacing: .08em; }
+.save-location { margin: 0 0 6px; font-size: 28px; line-height: 1.2; color: #173e6c; }
+.play-time { margin: 7px 0; font-size: 18px; color: #263c54; }
+.save-details .small { margin-bottom: 0; }
 .status { font-size: 15px; padding: 10px 12px; background: #e7edf5; border-radius: 8px; }
 .ready { background: #e5f3e9; color: #20572e; }
 .error { background: #fff0e5; color: #744018; }

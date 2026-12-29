@@ -60,6 +60,14 @@ class ResolutionIntegrationTests(unittest.TestCase):
         self.assertEqual(d['save_time_utc'],'2026-12-28T21:00:00Z')
         self.assertEqual(d['backed_up_utc'],'2026-12-29T12:00:00Z')
 
+    def test_existing_page_notice_contains_save_details_without_hiding_a_warning(self):
+        result=self.build(self.b,self.a)
+        result['notice']='Important preserved warning.'
+        public=resolution.payload(self.cache,result,'b'*40)
+        self.assertTrue(public['notice'].startswith('Important preserved warning.'))
+        self.assertIn('Save backed up:',public['notice'])
+        self.assertTrue(public['notice'].endswith(public['save_summary_text']))
+
     def test_real_device_phone_acknowledgment_allows_new_handheld_progress(self):
         self.build(self.a,self.b)
         result=self.build(self.c,self.b,{'sha256':self.key(self.b)})
