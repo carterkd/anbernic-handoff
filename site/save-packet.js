@@ -66,6 +66,10 @@ async function verifyEntry(record, cryptoProvider) {
   if (record.description !== undefined && (typeof record.description !== 'string' || record.description.length > 240)) {
     reject('Invalid backup description.');
   }
+  if ((record.save_time_utc !== undefined || record.save_time_kind !== undefined) &&
+      (!validUtc(record.save_time_utc) || !['file_updated','delta_upload'].includes(record.save_time_kind))) {
+    reject('Invalid recorded save time.');
+  }
   const save = base64Bytes(record.save_base64, SAVE_BYTES);
   if (save.byteLength !== SAVE_BYTES) reject('Unexpected save size.');
   const actual = Array.from(new Uint8Array(await cryptoProvider.subtle.digest('SHA-256', save)), b => b.toString(16).padStart(2, '0')).join('');
@@ -73,9 +77,25 @@ async function verifyEntry(record, cryptoProvider) {
   return {
     save, sha256: actual, source: record.source, sourceCommit: record.source_commit,
     backedUpUtc: record.backed_up_utc,
+    saveTimeUtc: record.save_time_utc || null, saveTimeKind: record.save_time_kind || null,
     confirmations: [{ source: record.source, backedUpUtc: record.backed_up_utc }],
     description: actual === ROUTE8_SHA256 ? 'Carter · 18:00 played · Route 8 · 3 badges' : 'Verified Unbound save'
   };
+}
+
+export function describeSaveTime(entry, now = Date.now()) {
+  const value = entry.saveTimeUtc || entry.backedUpUtc;
+  const label = entry.saveTimeKind === 'file_updated' ? 'Save file updated' :
+    entry.saveTimeKind === 'delta_upload' ? 'Delta upload' : 'Save backup captured';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return 'Recorded save time unavailable';
+  const formatted = new Intl.DateTimeFormat(undefined, {year:'numeric',month:'short',day:'numeric',
+    hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(date);
+  const seconds = Math.max(0, Math.round((now - date.getTime()) / 1000));
+  const [amount, unit] = seconds >= 86400 ? [Math.floor(seconds/86400),'day'] :
+    seconds >= 3600 ? [Math.floor(seconds/3600),'hour'] : [Math.floor(seconds/60),'minute'];
+  const age = seconds < 60 ? 'just now' : new Intl.RelativeTimeFormat(undefined,{numeric:'auto'}).format(-amount,unit);
+  return label + ': ' + formatted + ' · ' + age;
 }
 
 async function verifyPayload(record, cryptoProvider) {

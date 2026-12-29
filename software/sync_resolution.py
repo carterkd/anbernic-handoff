@@ -27,10 +27,12 @@ def cached_phone(cache):
     return raw,metadata
 
 
-def descriptor(source,key,stamp,commit=None):
+def descriptor(source,key,stamp,commit=None,save_time=None,time_kind=None):
     result={'source':source,'rom_sha256':exporter.ROM_SHA256,'save_sha256':key,
             'bytes':131072,'backed_up_utc':stamp}
     if commit:result['source_commit']=commit
+    if save_time and time_kind:
+        result.update(save_time_utc=save_time,save_time_kind=time_kind)
     if key==exporter.KNOWN_ROUTE8:result['description']='Carter · 18:00 played · Route 8 · 3 badges'
     return result
 
@@ -69,13 +71,15 @@ def build(cache,device_raw,device_metadata,phone_raw,phone_metadata,phone_status
     if checked_for:result['history_checked_for']=checked_for
     if phone_key==device_key and phone_status.get('phone_published_verified'):
         exporter.agreement_receipt({'phone_cache':str(Path(cache)/exporter.ROM_SHA1)},device_metadata,phone_metadata,time.time())
-    entries={device_key:descriptor('Anbernic',device_key,device_metadata['captured_at'],device_metadata['source_commit'])}
+    entries={device_key:descriptor('Anbernic',device_key,device_metadata['captured_at'],device_metadata['source_commit'],
+                                  device_metadata.get('save_modified_utc'),'file_updated')}
     if phone_key:
         stamp=phone_metadata.get('provider_record_utc',phone_metadata['captured_utc'])
         if phone_key==device_key:
             entries[device_key]['source']='Both'
             entries[device_key]['backed_up_utc']=stamp
-        else:entries[phone_key]=descriptor('Delta',phone_key,stamp)
+            entries[device_key].update(save_time_utc=stamp,save_time_kind='delta_upload')
+        else:entries[phone_key]=descriptor('Delta',phone_key,stamp,save_time=stamp,time_kind='delta_upload')
     for raw in [device_raw,phone_raw]:
         if raw is None:continue
         key=hashlib.sha256(raw).hexdigest();path=root/'versions'/(key+'.sav')

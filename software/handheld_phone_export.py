@@ -102,8 +102,20 @@ def device(config, reader, commit):
     data = reader.file(commit,manifest,SOURCE,SIZE)
     if len(data) != SIZE:
         raise ValueError('Handheld save has an unexpected byte count.')
-    return data, {'sha256':digest(data),'source_commit':commit,
-                  'captured_at':manifest.get('captured_at'),'snapshot_sequence':manifest.get('sequence')}
+    metadata = {'sha256':digest(data),'source_commit':commit,
+                'captured_at':manifest.get('captured_at'),'snapshot_sequence':manifest.get('sequence')}
+    modified = entry.get('file_modified_utc')
+    if isinstance(modified,str) and len(modified)<=48:
+        try:
+            stamp = datetime.fromisoformat(modified.replace('Z','+00:00'))
+            if stamp.tzinfo is None or stamp.utcoffset()!=timezone.utc.utcoffset(stamp):
+                raise ValueError('Expected UTC file time')
+            value = stamp.timestamp()
+            if 946684800 <= value <= timestamp(manifest['captured_at']) + 120:
+                metadata['save_modified_utc'] = datetime.fromtimestamp(value,timezone.utc).isoformat()
+        except (ValueError,TypeError,OverflowError):
+            pass
+    return data, metadata
 
 
 def decide(base, handheld, mobile):

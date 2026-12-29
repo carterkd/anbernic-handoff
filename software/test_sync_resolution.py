@@ -48,6 +48,18 @@ class ResolutionIntegrationTests(unittest.TestCase):
         next_state=self.build(self.b,self.c)
         self.assertEqual(next_state['action'],'conflict')
 
+    def test_phone_timestamp_is_identified_as_upload_not_cloud_check(self):
+        result=self.build(self.a,self.b,phone_stamp='2026-12-28T21:00:00Z')
+        selected=[s for s in result['saves'] if s['save_sha256']==result['selected_sha256']][0]
+        self.assertEqual(selected['save_time_utc'],'2026-12-28T21:00:00Z')
+        self.assertEqual(selected['save_time_kind'],'delta_upload')
+
+    def test_native_file_time_remains_distinct_from_backup_capture_time(self):
+        d=resolution.descriptor('Anbernic',self.key(self.b),'2026-12-29T12:00:00Z',
+            'a'*40,save_time='2026-12-28T21:00:00Z',time_kind='file_updated')
+        self.assertEqual(d['save_time_utc'],'2026-12-28T21:00:00Z')
+        self.assertEqual(d['backed_up_utc'],'2026-12-29T12:00:00Z')
+
     def test_real_device_phone_acknowledgment_allows_new_handheld_progress(self):
         self.build(self.a,self.b)
         result=self.build(self.c,self.b,{'sha256':self.key(self.b)})

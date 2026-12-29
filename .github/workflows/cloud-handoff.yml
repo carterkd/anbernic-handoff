@@ -37,7 +37,7 @@ jobs:
         run: python3 -m unittest discover -s software -p 'test_*.py' -q
       - name: Check on-demand request guards
         if: github.event_name == 'push'
-        run: node --test site/on-demand.test.mjs
+        run: node --test site/*.test.mjs
       - name: Prepare scoped cloud access
         env:
           BACKUP_DEPLOY_KEY: ${{ secrets.BACKUP_DEPLOY_KEY }}

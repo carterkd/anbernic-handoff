@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://anbernic-free-app-timer.carterkentdavis.workers.dev; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="theme-color" content="#f5f7fa">
   <title>Unbound → Delta</title>
-  <link rel="stylesheet" href="./style.css?v=6">
-  <script type="module" src="./app.js?v=6"></script>
+  <link rel="stylesheet" href="./style.css?v=7">
+  <script type="module" src="./app.js?v=7"></script>
 </head>
 <body>
 <main>
@@ -17,6 +17,7 @@
   <section class="save-card" aria-label="Verified game saves">
     <p id="progress" class="progress">Your verified progress</p>
     <p id="source" class="small"></p>
+    <p id="save-time" class="save-time" hidden></p>
     <p id="backup-time" class="small"></p>
     <div id="sync-progress" class="sync-progress" hidden aria-busy="false">
       <div class="sync-heading"><span class="sync-spinner" aria-hidden="true"></span><p id="sync-step-label" role="status" aria-live="polite">Connecting…</p></div>
@@ -48,6 +49,7 @@
     <p>Keep your complete private bookmark. In Safari, Share → Add to Home Screen is optional. If the shortcut asks for the private bookmark, open the original full bookmark again.</p>
     <p class="small">Keep the bookmark private. Its ending unlocks your encrypted save on this device.</p>
   </details>
+  <p class="small">The recorded save time is separate from the cloud check time. “Delta upload” is when Delta published that save; “Save backup captured” is used when its file time is unavailable.</p>
   <p class="small">This page checks both devices when you open it or tap Refresh. Your versioned backups stay in the cloud.</p>
   <h2>When switching devices</h2>
   <p>On Anbernic, save inside Pokémon, exit the game and let its Wi-Fi backup finish. Check the cloud backup time above before importing.</p>
