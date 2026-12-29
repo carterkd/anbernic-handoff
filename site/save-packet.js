@@ -4,7 +4,7 @@ export const ROUTE8_SHA256 = '42931df017cc08d3369441b195ad55e2227d87e995f164d67d
 export const SAVE_BYTES = 131072;
 export const MAX_PACKET_BYTES = 768 * 1024;
 export const MAX_PLAINTEXT_BYTES = 512 * 1024;
-export const DOWNLOAD_NAME = 'Unbound - Anbernic.sav';
+export const DOWNLOAD_NAME = 'Unbound - Latest.sav';
 const HEX256 = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
