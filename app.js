@@ -1,5 +1,5 @@
-import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket, readStatus, checkFreshness } from './save-packet.js?v=6';
-import { requestCloudCheck, publicationMatchesCheck } from './on-demand.js?v=6';
+import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket, readStatus, checkFreshness, describeSaveTime } from './save-packet.js?v=7';
+import { requestCloudCheck, publicationMatchesCheck } from './on-demand.js?v=7';
 
 const download = document.querySelector('#download');
 const refresh = document.querySelector('#refresh');
@@ -7,6 +7,7 @@ const status = document.querySelector('#status');
 const progress = document.querySelector('#progress');
 const source = document.querySelector('#source');
 const stamp = document.querySelector('#backup-time');
+const saveTime = document.querySelector('#save-time');
 const notice = document.querySelector('#notice');
 const freshnessNotice = document.querySelector('#freshness');
 const choices = document.querySelector('#choices');
@@ -107,6 +108,9 @@ function showConflict(payload) {
     const description = document.createElement('p');
     description.className = 'small';
     description.textContent = entry.description;
+    const recorded = document.createElement('p');
+    recorded.className = 'save-time';
+    recorded.textContent = describeSaveTime(entry);
     const time = document.createElement('p');
     time.className = 'small';
     time.textContent = 'Backup: ' + entryTimes(entry);
@@ -116,7 +120,7 @@ function showConflict(payload) {
     button.dataset.source = entry.source;
     button.textContent = 'Download ' + entry.source + ' save · 128 KB';
     button.addEventListener('click', () => downloadEntry(entry));
-    card.append(title, description, time, button);
+    card.append(title, description, recorded, time, button);
     choices.append(card);
   }
   lastVerifiedStamp = 'two separate saves from Delta and Anbernic';
@@ -126,8 +130,10 @@ function showSelected(payload, fresh) {
   const entry = payload.selected;
   progress.textContent = fresh ? entry.description : entry.description.replace(/^Latest verified /, 'Last verified ');
   source.textContent = 'Source: ' + sourceName(entry);
+  saveTime.textContent = describeSaveTime(entry);
+  saveTime.hidden = false;
   lastVerifiedStamp = entryTimes(entry);
-  stamp.textContent = 'Cloud backup: ' + lastVerifiedStamp;
+  stamp.textContent = 'Cloud backup captured: ' + lastVerifiedStamp;
   if (payload.state === 'waiting-phone') {
     status.className = 'status pending';
     status.textContent = 'Delta sync is pending. This is the last confirmed save.';
@@ -150,6 +156,7 @@ async function checkBackup() {
   beginSyncProgress();
   progress.textContent = 'Your verified progress';
   source.textContent = '';
+  saveTime.hidden = true;
   notice.hidden = true;
   notice.textContent = '';
   freshnessNotice.hidden = true;
