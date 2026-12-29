@@ -1,5 +1,5 @@
-import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket, readStatus, checkFreshness } from './save-packet.js?v=5';
-import { requestCloudCheck, publicationMatchesCheck } from './on-demand.js?v=5';
+import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket, readStatus, checkFreshness } from './save-packet.js?v=6';
+import { requestCloudCheck, publicationMatchesCheck } from './on-demand.js?v=6';
 
 const download = document.querySelector('#download');
 const refresh = document.querySelector('#refresh');
@@ -11,6 +11,15 @@ const notice = document.querySelector('#notice');
 const freshnessNotice = document.querySelector('#freshness');
 const choices = document.querySelector('#choices');
 const downloaded = document.querySelector('#downloaded');
+const syncPanel=document.querySelector('#sync-progress');
+const syncLabel=document.querySelector('#sync-step-label');
+const syncElapsed=document.querySelector('#sync-elapsed');
+const syncSteps=[...document.querySelectorAll('.sync-steps li')];
+const PHASE_LABELS={connecting:'Connecting to the cloud…',queued:'Waiting for your check to start…',
+  preparing:'Getting the check ready…',comparing:'Comparing phone and handheld saves…',
+  publishing:'Preparing the latest verified save…',verifying:'Verifying your download…'};
+const PHASE_INDEX={connecting:0,queued:0,preparing:0,comparing:1,publishing:2,verifying:3};
+let syncClock=null,syncStarted=0,syncIndex=0,syncPhase=null;
 let verified = null;
 let checking = false;
 let pendingController = null;
@@ -18,6 +27,27 @@ let rerun = false;
 let lastVerifiedStamp = '';
 let lastFinishedAt = 0;
 const objectUrls = new Map();
+
+function beginSyncProgress(){
+  clearInterval(syncClock);syncStarted=Date.now();syncIndex=0;syncPhase=null;
+  syncPanel.hidden=false;syncPanel.className='sync-progress';syncPanel.setAttribute('aria-busy','true');
+  const tick=()=>{const seconds=Math.floor((Date.now()-syncStarted)/1000);
+    syncElapsed.textContent=(seconds>=60?'Still working · ':'')+seconds+' seconds elapsed';};
+  tick();syncClock=setInterval(tick,1000);setSyncPhase('connecting');
+}
+function setSyncPhase(phase){
+  const index=PHASE_INDEX[phase];if(index===undefined||index<syncIndex||phase===syncPhase)return;
+  syncPhase=phase;
+  syncIndex=index;syncLabel.textContent=PHASE_LABELS[phase];
+  syncSteps.forEach((step,i)=>{step.className=i<index?'complete':i===index?'active':'';
+    i===index?step.setAttribute('aria-current','step'):step.removeAttribute('aria-current');});
+}
+function finishSyncProgress(ok){
+  clearInterval(syncClock);syncClock=null;syncPanel.setAttribute('aria-busy','false');
+  syncPanel.classList.add(ok?'finished':'failed');
+  syncLabel.textContent=ok?'Save checked and verified.':'Live check unavailable — preserved backup shown when possible.';
+  syncSteps.forEach(step=>{step.removeAttribute('aria-current');if(ok)step.className='complete';});
+}
 
 function retireDownloads() {
   for (const old of objectUrls.values()) setTimeout(() => URL.revokeObjectURL(old), 60000);
@@ -117,6 +147,7 @@ async function checkBackup() {
   retireDownloads();
   status.className = 'status';
   status.textContent = 'Checking your cloud backup…';
+  beginSyncProgress();
   progress.textContent = 'Your verified progress';
   source.textContent = '';
   notice.hidden = true;
@@ -125,7 +156,7 @@ async function checkBackup() {
   freshnessNotice.textContent = '';
   stamp.textContent = lastVerifiedStamp ? 'Previously verified — ' + lastVerifiedStamp : '';
   const fragment = location.hash;
-  let key, timeout;
+  let key, timeout,liveVerified=false;
   try {
     if (!globalThis.isSecureContext || !globalThis.crypto?.subtle) throw new Error('Open this page through its secure private bookmark in Safari.');
     key = parseBookmarkKey(fragment);
@@ -134,12 +165,14 @@ async function checkBackup() {
     let receipt=null;
     try {
       receipt=await requestCloudCheck(key,{signal:pendingController.signal,
-        onProgress:text=>{status.textContent=text;}});
+        onProgress:setSyncPhase});
     } catch {
       status.textContent='Live check unavailable. Verifying your preserved backup…';
     }
     clearTimeout(timeout);
     timeout=setTimeout(()=>pendingController?.abort(),20000);
+    if(receipt)setSyncPhase('verifying');
+    else syncLabel.textContent='Verifying your preserved backup…';
     const packetUrl = new URL('./packet.json', location.href);
     packetUrl.hash = '';
     packetUrl.search = '?check=' + Date.now();
@@ -166,6 +199,7 @@ async function checkBackup() {
       ? checkFreshness(statusResult.value.data, packet, statusResult.value.now) : { fresh: false };
     health.fresh=Boolean(health.fresh&&statusResult.status==='fulfilled'
       &&publicationMatchesCheck(statusResult.value.data,receipt));
+    liveVerified=health.fresh;
     download.textContent = health.fresh ? 'Download latest save · 128 KB' : 'Download last verified save · 128 KB';
     freshnessNotice.hidden = false;
     freshnessNotice.className = health.fresh ? 'small' : 'status pending';
@@ -191,6 +225,7 @@ async function checkBackup() {
     clearTimeout(timeout);
     pendingController = null;
     checking = false;
+    finishSyncProgress(liveVerified);
     lastFinishedAt=Date.now();
     refresh.disabled = false;
     refresh.textContent = 'Refresh backup';

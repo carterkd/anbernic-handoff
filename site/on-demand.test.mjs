@@ -16,11 +16,23 @@ test('one POST per view, bounded GET polling, no credentials/key in URL or page-
  const result=await requestCloudCheck(key,{now:()=>clock,sleep:async n=>{clock+=n;},fetcher:async(url,options)=>{
   calls.push({url,options});assert.ok(url.startsWith(CHECK_BASE+'/v1/check'));
   assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');assert.equal(options.referrerPolicy,'no-referrer');
+  assert.equal(options.headers['X-Handoff-Progress'],'1');
   assert.ok(!url.includes(Buffer.from(key).toString('base64url')));
   return new Response(JSON.stringify(calls.length===1?started:calls.length===2?{...started,state:'checking'}:ready),{status:calls.length<3?202:200});
  }});
  assert.equal(result.state,'ready');assert.deepEqual(calls.map(c=>c.options.method),['POST','GET','GET']);
  assert.equal(calls[0].options.body,'{}');
+});
+test('reports actual remote phases, then local verification; rejects invented phases',async()=>{
+ let clock=0,count=0;const phases=[];
+ const replies=[started,{...started,state:'checking',phase:'preparing'},
+  {...started,state:'checking',phase:'comparing'},{...started,state:'checking',phase:'publishing'},ready];
+ await requestCloudCheck(key,{now:()=>clock,sleep:async n=>{clock+=n;},onProgress:p=>phases.push(p),
+  fetcher:async()=>new Response(JSON.stringify(replies[count++]))});
+ assert.deepEqual(phases,['connecting','queued','preparing','comparing','publishing','verifying']);
+ count=0;
+ await assert.rejects(requestCloudCheck(key,{sleep:async()=>{},fetcher:async()=>new Response(JSON.stringify(
+  ++count===1?started:{...started,state:'checking',phase:'untrusted-message'}))}),/progress/);
 });
 test('a failed initial request is never retried; wrong run/request IDs and failed checks are rejected',async()=>{
  let calls=0;

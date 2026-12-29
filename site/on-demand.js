@@ -1,5 +1,6 @@
 export const CHECK_BASE = 'https://anbernic-free-app-timer.carterkentdavis.workers.dev';
 const encoder=new TextEncoder();
+const PHASES=new Set(['queued','preparing','comparing','publishing']);
 
 export async function deriveTriggerToken(key) {
   if(!(key instanceof Uint8Array)||key.byteLength!==32)throw new Error('Invalid bookmark key');
@@ -25,12 +26,13 @@ export async function requestCloudCheck(key,{signal,fetcher=globalThis.fetch,now
   sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),maxWait=150000,onProgress=()=>{}}={}){
   const token=await deriveTriggerToken(key),started=now();
   const options={cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',mode:'cors',
-    signal,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}};
-  onProgress('Checking the latest save from both devices… This may take about a minute.');
+    signal,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Handoff-Progress':'1'}};
+  onProgress('connecting');
   // A lost acknowledgement is never retried automatically: the check may already exist.
   const accepted=await readReply(await fetcher(CHECK_BASE+'/v1/check',{...options,method:'POST',body:'{}'}));
   if(accepted.format!==1||!/^[0-9a-f]{32}$/.test(accepted.check_id??'')
     ||!Number.isSafeInteger(accepted.run_id)||accepted.run_id<=0)throw new Error('Invalid live check response');
+  onProgress('queued');
   const url=CHECK_BASE+'/v1/check/'+accepted.run_id+'/'+accepted.check_id;
   while(now()-started<Math.max(1,Math.min(150000,maxWait))){
     if(signal?.aborted)throw new Error('Live cloud check interrupted');
@@ -41,9 +43,11 @@ export async function requestCloudCheck(key,{signal,fetcher=globalThis.fetch,now
     if(result.state==='ready'){
       if(!Number.isFinite(Date.parse(result.checked_utc))||!Number.isSafeInteger(result.decision_version)
         ||result.decision_version<1||!/^[A-Za-z0-9+/]{16}$/.test(result.packet_iv??''))throw new Error('Invalid live check result');
-      return result;
+      onProgress('verifying');return result;
     }
     if(result.state!=='checking')throw new Error('Live cloud check did not complete');
+    if(result.phase!==undefined&&!PHASES.has(result.phase))throw new Error('Invalid live check progress');
+    onProgress(result.phase??'preparing');
   }
   throw new Error('Live cloud check timed out');
 }
