@@ -7,6 +7,19 @@ import re
 import shutil
 import subprocess
 import sys
+from public_site_files import ALLOWED_PUBLIC_FILES
+
+
+def copy_public_site(dist,checkout):
+    files=list(dist.iterdir())
+    for path in files:
+        if path.name not in ALLOWED_PUBLIC_FILES or not path.is_file() or path.is_symlink():
+            raise ValueError('Unexpected public site member')
+    for path in checkout.iterdir():
+        if path.name!='.git':
+            if path.is_dir():shutil.rmtree(path)
+            else:path.unlink()
+    for path in files:shutil.copyfile(path,checkout/path.name)
 
 
 def publish(dist,checkout):
@@ -24,14 +37,7 @@ def publish(dist,checkout):
         checkout.mkdir(parents=True)
         git('-C',str(checkout),'init','--quiet','-b','gh-pages')
         git('-C',str(checkout),'remote','add','origin','https://github.com/'+repo+'.git')
-    for path in checkout.iterdir():
-        if path.name!='.git':
-            if path.is_dir():shutil.rmtree(path)
-            else:path.unlink()
-    for path in dist.iterdir():
-        assert path.name in {'index.html','app.js','save-packet.js','style.css','icon.svg','packet.json','status.json','.nojekyll'}
-        assert path.is_file() and not path.is_symlink()
-        shutil.copyfile(path,checkout/path.name)
+    copy_public_site(dist,checkout)
     git('-C',str(checkout),'config','user.name','Anbernic Cloud Handoff')
     git('-C',str(checkout),'config','user.email','anbernic-cloud@users.noreply.github.com')
     git('-C',str(checkout),'add','--all')

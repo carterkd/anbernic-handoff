@@ -17,6 +17,7 @@ import delta_readonly_sync as delta
 import handheld_phone_export as exporter
 import dropbox_revisions as revisions
 import sync_resolution
+from public_site_files import FRONTEND_ASSETS
 from save_handoff import GitSnapshot
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -99,7 +100,7 @@ def prepare(work,key_file,push=False):
     native_commit=game_backup.git(config,'rev-parse','HEAD').decode().strip()
     payload=sync_resolution.payload(cache,resolution,native_commit)
     frontend=hashlib.sha256()
-    assets=['index.html','app.js','save-packet.js','on-demand.js','style.css']
+    assets=FRONTEND_ASSETS
     for name in assets:
         path=ROOT/'site'/name
         frontend.update(name.encode());frontend.update(path.read_bytes())
