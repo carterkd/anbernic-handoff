@@ -35,7 +35,8 @@ def read_json(path,default):
 
 class RcloneReadOnly:
     def command(self,*args):
-        p=subprocess.run(['/usr/bin/rclone','--log-level','ERROR',*args],capture_output=True,timeout=25)
+        binary=os.environ.get('RCLONE_BINARY','/usr/bin/rclone')
+        p=subprocess.run([binary,'--log-level','ERROR',*args],capture_output=True,timeout=25)
         if p.returncode:
             raise NotReady(p.stderr.decode(errors='replace')[-600:].strip() or 'Cloud source not available')
         return p.stdout

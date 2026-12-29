@@ -38,6 +38,13 @@ jobs:
       - name: Check on-demand request guards
         if: github.event_name == 'push'
         run: node --test site/*.test.mjs
+      - name: Restore verified cloud reader
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/handoff-tools/rclone
+          key: rclone-linux-amd64-1.76.1-61cf690cecc327eb
+      - name: Prepare verified cloud reader
+        run: python3 software/prepare_rclone.py "$RUNNER_TEMP/handoff-tools/rclone"
       - name: Prepare scoped cloud access
         env:
           BACKUP_DEPLOY_KEY: ${{ secrets.BACKUP_DEPLOY_KEY }}
@@ -53,10 +60,6 @@ jobs:
               if not value:raise RuntimeError('Required cloud access is missing')
               path=root/name;path.write_text(value.rstrip()+'\n');path.chmod(0o600)
           PY
-          if ! command -v rclone >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends rclone >/dev/null
-          fi
       - name: Read the previous sealed publication
         run: |
           mkdir -p "$RUNNER_TEMP/handoff-work"
@@ -68,6 +71,7 @@ jobs:
         env:
           CLOUD_HANDOFF_KEY: ${{ secrets.CLOUD_HANDOFF_KEY }}
           RCLONE_CONFIG: ${{ runner.temp }}/handoff-private/rclone.conf
+          RCLONE_BINARY: ${{ runner.temp }}/handoff-tools/rclone
           HANDOFF_CHECK_ID: ${{ inputs.check_id }}
         run: python3 software/cloud_sync.py --work "$RUNNER_TEMP/handoff-work" --ssh-key "$RUNNER_TEMP/handoff-private/id_ed25519" --push-phone
       - name: Keep the published site version
