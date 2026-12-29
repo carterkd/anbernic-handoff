@@ -10,6 +10,8 @@ p { margin: 12px 0; }
 .status { font-size: 15px; padding: 10px 12px; background: #e7edf5; border-radius: 8px; }
 .ready { background: #e5f3e9; color: #20572e; }
 .error { background: #fff0e5; color: #744018; }
+.pending { background: #fff3d7; color: #654916; }
+.choice { padding-top: 16px; margin-top: 18px; border-top: 1px solid #dce4ee; }
 button { display: block; width: 100%; box-sizing: border-box; padding: 14px 12px; margin: 12px 0 0; border-radius: 9px; font: inherit; cursor: pointer; }
 .primary { background: #165fbd; color: white; border: 1px solid #165fbd; }
 .secondary { padding: 10px 12px; background: transparent; color: #165fbd; border: 1px solid #c7d5e7; font-size: 16px; }

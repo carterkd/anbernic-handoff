@@ -1,64 +1,149 @@
-import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket } from './save-packet.js';
+import { DOWNLOAD_NAME, decryptSave, parseBookmarkKey, readPacket } from './save-packet.js?v=2';
 
 const download = document.querySelector('#download');
 const refresh = document.querySelector('#refresh');
 const status = document.querySelector('#status');
 const progress = document.querySelector('#progress');
+const source = document.querySelector('#source');
 const stamp = document.querySelector('#backup-time');
+const notice = document.querySelector('#notice');
+const choices = document.querySelector('#choices');
 const downloaded = document.querySelector('#downloaded');
 let verified = null;
-let objectUrl = null;
 let checking = false;
+let pendingController = null;
+let rerun = false;
+let lastVerifiedStamp = '';
+const objectUrls = new Map();
 
-function retireDownload() {
-  if (objectUrl) {
-    // Give Safari an already-started download time to finish before retiring it.
-    const old = objectUrl;
-    setTimeout(() => URL.revokeObjectURL(old), 60000);
-    objectUrl = null;
-  }
+function retireDownloads() {
+  for (const old of objectUrls.values()) setTimeout(() => URL.revokeObjectURL(old), 60000);
+  objectUrls.clear();
   verified = null;
   download.disabled = true;
+  download.hidden = false;
+  choices.replaceChildren();
+  choices.hidden = true;
 }
 
 function backupTime(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
 
+function sourceName(entry) {
+  return entry.source === 'Both' ? 'Delta and Anbernic' : entry.source;
+}
+
+function entryTimes(entry) {
+  return entry.confirmations.map(item =>
+    (entry.confirmations.length > 1 ? item.source + ': ' : '') + backupTime(item.backedUpUtc)).join(' · ');
+}
+
+function downloadEntry(entry) {
+  if (!verified || checking || !verified.saves.includes(entry)) return;
+  let url = objectUrls.get(entry.sha256);
+  if (!url) {
+    url = URL.createObjectURL(new Blob([entry.save], { type: 'application/octet-stream' }));
+    objectUrls.set(entry.sha256, url);
+  }
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = DOWNLOAD_NAME;
+  link.rel = 'noreferrer';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  downloaded.hidden = false;
+  downloaded.textContent = sourceName(entry) + ' save download started. Import the newest Unbound - Anbernic save in Delta. A download does not confirm an import.';
+}
+
+function showConflict(payload) {
+  progress.textContent = 'Choose which progress to keep';
+  source.textContent = 'Delta and Anbernic have different saves.';
+  stamp.textContent = '';
+  status.className = 'status pending';
+  status.textContent = 'Both versions are preserved. Neither has been chosen automatically.';
+  download.hidden = true;
+  choices.hidden = false;
+  for (const entry of payload.saves) {
+    const card = document.createElement('div');
+    card.className = 'choice';
+    const title = document.createElement('p');
+    title.className = 'progress';
+    title.textContent = entry.source + ' save';
+    const description = document.createElement('p');
+    description.className = 'small';
+    description.textContent = entry.description;
+    const time = document.createElement('p');
+    time.className = 'small';
+    time.textContent = 'Backup: ' + entryTimes(entry);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'primary';
+    button.dataset.source = entry.source;
+    button.textContent = 'Download ' + entry.source + ' save · 128 KB';
+    button.addEventListener('click', () => downloadEntry(entry));
+    card.append(title, description, time, button);
+    choices.append(card);
+  }
+  lastVerifiedStamp = 'two separate saves from Delta and Anbernic';
+}
+
+function showSelected(payload) {
+  const entry = payload.selected;
+  progress.textContent = entry.description;
+  source.textContent = 'Source: ' + sourceName(entry);
+  lastVerifiedStamp = entryTimes(entry);
+  stamp.textContent = 'Cloud backup: ' + lastVerifiedStamp;
+  if (payload.state === 'waiting-phone') {
+    status.className = 'status pending';
+    status.textContent = 'Delta sync is pending. This is the last confirmed save.';
+  } else {
+    status.className = 'status ready';
+    status.textContent = payload.state === 'agreed' ? 'Delta and Anbernic match. Verified and ready.' : 'Verified and ready for Delta.';
+  }
+  download.disabled = false;
+}
+
 async function checkBackup() {
-  if (checking) return;
+  if (checking) { rerun = true; pendingController?.abort(); return; }
   checking = true;
   refresh.disabled = true;
   refresh.textContent = 'Checking…';
   downloaded.hidden = true;
-  const previousTime = verified?.backedUpUtc;
-  retireDownload();
+  retireDownloads();
   status.className = 'status';
   status.textContent = 'Checking your cloud backup…';
-  progress.textContent = 'Your Anbernic progress';
-  stamp.textContent = previousTime ? 'Previously verified backup: ' + backupTime(previousTime) : '';
-  let key;
+  progress.textContent = 'Your latest confirmed progress';
+  source.textContent = '';
+  notice.hidden = true;
+  notice.textContent = '';
+  stamp.textContent = lastVerifiedStamp ? 'Previously verified — ' + lastVerifiedStamp : '';
+  const fragment = location.hash;
+  let key, timeout;
   try {
     if (!globalThis.isSecureContext || !globalThis.crypto?.subtle) throw new Error('Open this page through its secure private bookmark in Safari.');
-    key = parseBookmarkKey(location.hash);
+    key = parseBookmarkKey(fragment);
+    pendingController = new AbortController();
+    timeout = setTimeout(() => pendingController?.abort(), 20000);
     const packetUrl = new URL('./packet.json', location.href);
     packetUrl.hash = '';
     packetUrl.search = '?check=' + Date.now();
     const response = await fetch(packetUrl, {
-      cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', mode: 'same-origin'
+      cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', mode: 'same-origin',
+      signal: pendingController.signal
     });
     const packet = await readPacket(response);
-    verified = await decryptSave(packet, key);
-    objectUrl = URL.createObjectURL(new Blob([verified.save], { type: 'application/octet-stream' }));
-    progress.textContent = verified.description;
-    stamp.textContent = 'Cloud backup: ' + backupTime(verified.backedUpUtc);
-    status.className = 'status ready';
-    status.textContent = 'Verified and ready for Delta.';
-    download.disabled = false;
+    const payload = await decryptSave(packet, key);
+    if (fragment !== location.hash) throw new Error('Bookmark changed during verification.');
+    verified = payload;
+    notice.textContent = payload.notice;
+    notice.hidden = !payload.notice;
+    payload.state === 'conflict' ? showConflict(payload) : showSelected(payload);
   } catch (error) {
-    retireDownload();
+    retireDownloads();
+    source.textContent = '';
     status.className = 'status error';
-    // Never render exception text that could include a URL, key or server body.
     const safe = [
       'Open your complete private bookmark to unlock the backup.',
       'Open this page through its secure private bookmark in Safari.',
@@ -69,23 +154,17 @@ async function checkBackup() {
     status.textContent = safe.includes(error.message) ? error.message : 'This backup could not be verified. Refresh to try again; your existing game remains in Delta.';
   } finally {
     key?.fill(0);
+    clearTimeout(timeout);
+    pendingController = null;
     checking = false;
     refresh.disabled = false;
     refresh.textContent = 'Refresh backup';
+    if (rerun) { rerun = false; queueMicrotask(checkBackup); }
   }
 }
 
 download.addEventListener('click', () => {
-  if (!verified || !objectUrl || checking) return;
-  const link = document.createElement('a');
-  link.href = objectUrl;
-  link.download = DOWNLOAD_NAME;
-  link.rel = 'noreferrer';
-  document.body.append(link);
-  link.click();
-  link.remove();
-  downloaded.hidden = false;
-  downloaded.textContent = 'Download started. Import the newest Unbound - Anbernic save in Delta. A download does not confirm an import.';
+  if (verified?.selected) downloadEntry(verified.selected);
 });
 refresh.addEventListener('click', checkBackup);
 window.addEventListener('hashchange', checkBackup);
