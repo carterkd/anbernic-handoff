@@ -1,0 +1,74 @@
+name: Cloud save handoff
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '2-57/5 * * * *'
+  push:
+    branches: [main]
+    paths: ['site/**', 'software/**', '.github/workflows/cloud-handoff.yml']
+
+concurrency:
+  group: cloud-save-handoff
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment:
+      name: github-pages
+      url: https://carterkd.github.io/anbernic-handoff/
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare scoped cloud access
+        env:
+          BACKUP_DEPLOY_KEY: ${{ secrets.BACKUP_DEPLOY_KEY }}
+          DROPBOX_RCLONE_CONFIG: ${{ secrets.DROPBOX_RCLONE_CONFIG }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          root=Path(os.environ['RUNNER_TEMP'])/'handoff-private'
+          root.mkdir(mode=0o700)
+          for name,key in [('id_ed25519','BACKUP_DEPLOY_KEY'),('rclone.conf','DROPBOX_RCLONE_CONFIG')]:
+              value=os.environ[key]
+              if not value:raise RuntimeError('Required cloud access is missing')
+              path=root/name;path.write_text(value);path.chmod(0o600)
+          PY
+          if ! command -v rclone >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends rclone >/dev/null
+          fi
+      - name: Read the previous sealed publication
+        run: |
+          mkdir -p "$RUNNER_TEMP/handoff-work"
+          if git fetch --quiet --depth=1 origin gh-pages:refs/remotes/origin/gh-pages; then
+            git show origin/gh-pages:packet.json > "$RUNNER_TEMP/handoff-work/previous-packet.json"
+          fi
+      - name: Verify cloud saves and prepare private download
+        id: sync
+        env:
+          CLOUD_HANDOFF_KEY: ${{ secrets.CLOUD_HANDOFF_KEY }}
+          RCLONE_CONFIG: ${{ runner.temp }}/handoff-private/rclone.conf
+        run: python3 software/cloud_sync.py --work "$RUNNER_TEMP/handoff-work" --ssh-key "$RUNNER_TEMP/handoff-private/id_ed25519" --push-phone
+      - name: Keep the published site version
+        if: steps.sync.outputs.publish_needed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 software/publish_site.py "$RUNNER_TEMP/handoff-work/dist" "$RUNNER_TEMP/publication"
+      - name: Upload only the encrypted public site
+        if: steps.sync.outputs.publish_needed == 'true'
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: ${{ runner.temp }}/handoff-work/dist
+      - name: Deploy permanent page
+        if: steps.sync.outputs.publish_needed == 'true'
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
